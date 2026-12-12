@@ -2,6 +2,7 @@ using Dapper;
 using Microsoft.AspNetCore.Mvc;
 using StudentCourseManagementSystem.Data;
 using StudentCourseManagementSystem.Helpers;
+using StudentCourseManagementSystem.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -14,11 +15,12 @@ if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("ASPNETCORE_URL
 // mapping postgres snake_case automatically.
 DefaultTypeMap.MatchNamesWithUnderscores = true;
 
-//configuring connection string
+// configuring connection string (remember to set DATABASE_URL environment variable)
 var pgConnectionString = DbConnectionHelper.GetPostgresConnectionString(builder.Configuration);
 
 // services
 builder.Services.AddSingleton(new DbConnectionFactory(pgConnectionString));
+builder.Services.AddScoped<BranchService>();
 
 //changing the default model validation error response to a custom one
 builder.Services.AddControllers()
@@ -40,7 +42,7 @@ builder.Services.AddControllers()
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
-//allowing cors requests from any origin, header, and method
+// allowing cors requests from any origin, header, and method
 builder.Services.AddCors(options =>
 {
     options.AddDefaultPolicy(policy =>
