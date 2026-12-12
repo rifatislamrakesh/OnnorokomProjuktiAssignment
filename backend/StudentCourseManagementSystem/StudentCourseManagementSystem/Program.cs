@@ -26,6 +26,7 @@ builder.Services.AddScoped<BranchService>();
 builder.Services.AddScoped<ProgramService>();
 builder.Services.AddScoped<StudentService>();
 builder.Services.AddScoped<PaymentService>();
+builder.Services.AddScoped<ReportService>();
 
 //changing the default model validation error response to a custom one
 builder.Services.AddControllers()
