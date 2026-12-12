@@ -10,7 +10,7 @@ public class DbConnectionHelper
         var raw = !string.IsNullOrWhiteSpace(envUrl)
             ? envUrl
             : config.GetConnectionString("DefaultConnection")
-              ?? "Host=localhost;Port=5432;Database=student_course_management_system;Username=postgres;Password=postgres";
+              ?? "Host=localhost;Port=5432;Database=student_course_management_system;Username=postgres;Password=123";
 
         return NormalizePostgresConnectionString(raw);
     }

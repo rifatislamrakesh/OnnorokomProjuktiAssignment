@@ -1,6 +1,4 @@
-@StudentCourseManagementSystem_HostAddress = http://localhost:5022
+@StudentCourseManagementSystem_HostAddress = http://localhost:8080
 
-GET {{StudentCourseManagementSystem_HostAddress}}/weatherforecast/
-Accept: application/json
 
 ###

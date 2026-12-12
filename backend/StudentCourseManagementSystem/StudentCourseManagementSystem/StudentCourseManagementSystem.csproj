@@ -13,8 +13,10 @@
         <PackageReference Include="Swashbuckle.AspNetCore" Version="6.6.2" />
   </ItemGroup>
 
-	<ItemGroup>
-		<Content Include="..\..\Database\Schema.sql" Link="Database\Schema.sql" CopyToOutputDirectory="PreserveNewest" />
-	</ItemGroup>
+  <ItemGroup>
+    <None Update="Database\Schema.sql">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
 
 </Project>
