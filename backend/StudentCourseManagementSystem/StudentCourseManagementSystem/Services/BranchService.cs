@@ -7,13 +7,11 @@ using StudentCourseManagementSystem.Helpers;
 namespace StudentCourseManagementSystem.Services;
 
 // has potential for redis caching
-public class BranchService
+public class BranchService(DbConnectionFactory db, RedisCacheHelper cache)
 {
-    private readonly DbConnectionFactory _db;
-    public BranchService(DbConnectionFactory db)
-    {
-        _db = db;
-    }
+    private const string BranchesCacheKey = "branches:all";
+    private readonly DbConnectionFactory _db = db;
+    private readonly RedisCacheHelper _cache = cache;
 
     public async Task<ServiceResult<BranchDetails>> CreateBranchAsync(BranchCreate request)
     {
@@ -95,6 +93,7 @@ public class BranchService
                 tx);
 
             await tx.CommitAsync();
+            await _cache.RemoveAsync(BranchesCacheKey);
 
             return ServiceResult<BranchDetails>.Ok(created, 201);
         }
@@ -107,10 +106,17 @@ public class BranchService
 
     public async Task<List<BranchDetails>> GetBranchesAsync()
     {
+        var cached = await _cache.GetAsync<List<BranchDetails>>(BranchesCacheKey);
+        if (cached != null)
+        {
+            return cached;
+        }
+
         await using var conn = await _db.OpenConnectionAsync();
         var branches = (await conn.QueryAsync<BranchDetails>(
             "SELECT id, code, name, created_at FROM branches ORDER BY code;")).ToList();
 
+        await _cache.SetAsync(BranchesCacheKey, branches, TimeSpan.FromMinutes(5));
         return branches;
     }
 }
