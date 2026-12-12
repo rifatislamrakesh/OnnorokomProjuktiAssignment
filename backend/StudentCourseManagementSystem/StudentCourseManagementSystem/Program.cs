@@ -51,6 +51,9 @@ builder.Services.AddCors(options =>
 
 var app = builder.Build();
 
+// zero-setup on any machine with postgres (db and tables auto created).
+await SchemaInitializer.EnsureSchemaAsync(pgConnectionString, app.Logger);
+
 // global exception handler middleware
 app.UseExceptionHandler(errorApp =>
 {
