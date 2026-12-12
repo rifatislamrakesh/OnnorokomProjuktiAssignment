@@ -1,4 +1,5 @@
 using Dapper;
+using Microsoft.AspNetCore.Mvc;
 using StudentCourseManagementSystem.Data;
 using StudentCourseManagementSystem.Helpers;
 
@@ -19,17 +20,54 @@ var pgConnectionString = DbConnectionHelper.GetPostgresConnectionString(builder.
 // services
 builder.Services.AddSingleton(new DbConnectionFactory(pgConnectionString));
 
-builder.Services.AddControllers();
+//changing the default model validation error response to a custom one
+builder.Services.AddControllers()
+    .ConfigureApiBehaviorOptions(options =>
+    {
+        options.InvalidModelStateResponseFactory = context =>
+        {
+            var firstError = context.ModelState.Values
+                .SelectMany(v => v.Errors)
+                .Select(e => string.IsNullOrWhiteSpace(e.ErrorMessage) 
+                ? "Invalid input value." 
+                : e.ErrorMessage)
+                .FirstOrDefault() ?? "Invalid request body.";
+
+            return new BadRequestObjectResult(new { error = firstError });
+        };
+    });
+
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
+//allowing cors requests from any origin, header, and method
+builder.Services.AddCors(options =>
+{
+    options.AddDefaultPolicy(policy =>
+        policy.AllowAnyOrigin()
+              .AllowAnyHeader()
+              .AllowAnyMethod());
+});
+
 var app = builder.Build();
 
-if (app.Environment.IsDevelopment())
+// global exception handler middleware
+app.UseExceptionHandler(errorApp =>
 {
-    app.UseSwagger();
-    app.UseSwaggerUI();
-}
+    errorApp.Run(async context =>
+    {
+        context.Response.StatusCode = 500;
+        context.Response.ContentType = "application/json";
+        await context.Response.WriteAsJsonAsync(new
+        {
+            error = "An unexpected server error occurred. Please try again."
+        });
+    });
+});
+
+// using swagger dev and prod environments
+app.UseSwagger();
+app.UseSwaggerUI();
 
 app.UseHttpsRedirection();
 app.UseAuthorization();
