@@ -53,20 +53,6 @@ public class PaymentService(DbConnectionFactory db, RedisCacheHelper cache)
 
         try
         {
-            if (cleanKey != null)
-            {
-                var existing = await FindPaymentByIdempotencyKeyAsync(conn, tx, cleanKey);
-                if (existing != null)
-                {
-                    await tx.RollbackAsync();
-                    if (existing.StudentId != studentId)
-                    {
-                        return ServiceResult<PaymentDetails>.Fail(409, "Idempotency-Key was already used for another student.");
-                    }
-                    return ServiceResult<PaymentDetails>.Ok(existing, 201);
-                }
-            }
-
             // Lock student row FIRST to serialize concurrent payments and reversals for the same student.
             var student = await conn.QuerySingleOrDefaultAsync<LockedStudentRow>(
                 "SELECT id, total_payable FROM students WHERE id = @StudentId FOR UPDATE;",
@@ -77,6 +63,33 @@ public class PaymentService(DbConnectionFactory db, RedisCacheHelper cache)
             {
                 await tx.RollbackAsync();
                 return ServiceResult<PaymentDetails>.Fail(404, "Student not found.");
+            }
+
+            // Check Idempotency-Key AFTER acquiring the student lock so simultaneous double-clicks
+            // observe the committed payment instead of failing the due check with 422.
+            if (cleanKey != null)
+            {
+                var existing = await FindPaymentByIdempotencyKeyAsync(conn, tx, cleanKey);
+                if (existing != null)
+                {
+                    if (existing.StudentId != studentId)
+                    {
+                        await tx.RollbackAsync();
+                        return ServiceResult<PaymentDetails>.Fail(409, "Idempotency-Key was already used for another student.");
+                    }
+
+                    long currentActivePaid = await conn.ExecuteScalarAsync<long>(
+                        @"SELECT COALESCE(SUM(p.amount), 0)::BIGINT
+                          FROM payments p
+                          LEFT JOIN payment_reversals r ON r.payment_id = p.id
+                          WHERE p.student_id = @StudentId AND r.id IS NULL;",
+                        new { StudentId = studentId },
+                        tx);
+
+                    existing.RemainingDue = student.TotalPayable - currentActivePaid;
+                    await tx.RollbackAsync();
+                    return ServiceResult<PaymentDetails>.Ok(existing, 201);
+                }
             }
 
             var branch = await conn.QuerySingleOrDefaultAsync<BranchRow>(
@@ -109,7 +122,7 @@ public class PaymentService(DbConnectionFactory db, RedisCacheHelper cache)
             }
 
             // Atomically increment the branch receipt counter inside this same DB transaction.
-            long nextSeq = await conn.ExecuteScalarAsync<long>(
+            long? nextSeq = await conn.ExecuteScalarAsync<long?>(
                 @"UPDATE branch_receipt_counters
                   SET last_number = last_number + 1
                   WHERE branch_id = @BranchId
@@ -117,13 +130,19 @@ public class PaymentService(DbConnectionFactory db, RedisCacheHelper cache)
                 new { BranchId = branch.Id },
                 tx);
 
-            if (nextSeq > 9_999_999)
+            if (nextSeq is null or <= 0)
+            {
+                await tx.RollbackAsync();
+                return ServiceResult<PaymentDetails>.Fail(500, "Branch receipt counter is not initialized.");
+            }
+
+            if (nextSeq.Value > 9_999_999)
             {
                 await tx.RollbackAsync();
                 return ServiceResult<PaymentDetails>.Fail(500, "Branch receipt sequence capacity exhausted.");
             }
 
-            var receiptNumber = MoneyHelper.FormatReceiptNumber(branch.Code, nextSeq);
+            var receiptNumber = MoneyHelper.FormatReceiptNumber(branch.Code, nextSeq.Value);
             var createdAtUtc = DateTimeOffset.UtcNow;
 
             var paymentId = await conn.ExecuteScalarAsync<long>(
@@ -168,6 +187,11 @@ public class PaymentService(DbConnectionFactory db, RedisCacheHelper cache)
             }
 
             return ServiceResult<PaymentDetails>.Ok(response, 201);
+        }
+        catch (PostgresException pg) when (pg.SqlState == "23514" && pg.ConstraintName == "chk_receipt_counter_range")
+        {
+            await tx.RollbackAsync();
+            return ServiceResult<PaymentDetails>.Fail(500, "Branch receipt sequence capacity exhausted.");
         }
         catch (PostgresException pg) when (pg.SqlState == "23505")
         {
@@ -231,6 +255,14 @@ public class PaymentService(DbConnectionFactory db, RedisCacheHelper cache)
 
         try
         {
+            // Lock student row FIRST (same lock order as TakePaymentAsync -> no deadlocks).
+            await conn.ExecuteScalarAsync<long>(
+                "SELECT id FROM students WHERE id = @StudentId FOR UPDATE;",
+                new { StudentId = studentId.Value },
+                tx);
+
+            // Check Idempotency-Key AFTER acquiring the student lock so simultaneous double-clicks
+            // observe the committed reversal instead of failing with 409.
             if (cleanKey != null)
             {
                 var existingReversal = await FindReversalByIdempotencyKeyAsync(conn, tx, cleanKey);
@@ -244,12 +276,6 @@ public class PaymentService(DbConnectionFactory db, RedisCacheHelper cache)
                     return ServiceResult<PaymentReverseDetails>.Ok(existingReversal, 201);
                 }
             }
-
-            // Lock student row FIRST (same lock order as TakePaymentAsync -> no deadlocks).
-            await conn.ExecuteScalarAsync<long>(
-                "SELECT id FROM students WHERE id = @StudentId FOR UPDATE;",
-                new { StudentId = studentId.Value },
-                tx);
 
             var payment = await conn.QuerySingleOrDefaultAsync<LockedPaymentRow>(
                 @"SELECT p.id, p.branch_id, b.name AS branch_name, p.receipt_number, p.amount
@@ -326,8 +352,12 @@ public class PaymentService(DbConnectionFactory db, RedisCacheHelper cache)
             if (cleanKey != null)
             {
                 var existingReversal = await FindReversalByIdempotencyKeyAsync(conn, null, cleanKey);
-                if (existingReversal != null && existingReversal.PaymentId == paymentId)
+                if (existingReversal != null)
                 {
+                    if (existingReversal.PaymentId != paymentId)
+                    {
+                        return ServiceResult<PaymentReverseDetails>.Fail(409, "Idempotency-Key was already used for another payment.");
+                    }
                     return ServiceResult<PaymentReverseDetails>.Ok(existingReversal, 201);
                 }
             }

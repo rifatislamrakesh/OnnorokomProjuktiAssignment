@@ -27,6 +27,11 @@ public class ProgramService
             return ServiceResult<ProgramDetails>.Fail(400, "Program name is required.");
         }
 
+        if (programName.Length > 200)
+        {
+            return ServiceResult<ProgramDetails>.Fail(400, "Program name must be at most 200 characters.");
+        }
+
         if (request.Courses == null || request.Courses.Count == 0)
         {
             return ServiceResult<ProgramDetails>.Fail(400, "At least one course is required for a program.");
@@ -37,10 +42,20 @@ public class ProgramService
 
         foreach (var course in request.Courses)
         {
+            if (course == null)
+            {
+                return ServiceResult<ProgramDetails>.Fail(400, "Course item cannot be null.");
+            }
+
             var courseName = course.Name?.Trim() ?? string.Empty;
             if (string.IsNullOrEmpty(courseName))
             {
                 return ServiceResult<ProgramDetails>.Fail(400, "Course name cannot be empty.");
+            }
+
+            if (courseName.Length > 200)
+            {
+                return ServiceResult<ProgramDetails>.Fail(400, $"Course name '{courseName[..30]}...' must be at most 200 characters.");
             }
 
             if (course.Fee <= 0)

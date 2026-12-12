@@ -30,14 +30,22 @@ public class ReportService(DbConnectionFactory db, RedisCacheHelper cache)
 
         var dateStr = bdDate.ToString("yyyy-MM-dd");
         var cacheKey = $"collections:{branchId}:{dateStr}";
-        var cached = await _cache.GetAsync<DailyCollectionReport>(cacheKey);
-        if (cached != null)
+        bool isPastDay = bdDate < BangladeshTimeHelper.GetTodayDate();
+
+        // Only cache completed past days so live cash reconciliation for today always reads fresh data.
+        if (isPastDay)
         {
-            return ServiceResult<DailyCollectionReport>.Ok(cached);
+            var cached = await _cache.GetAsync<DailyCollectionReport>(cacheKey);
+            if (cached != null)
+            {
+                return ServiceResult<DailyCollectionReport>.Ok(cached);
+            }
         }
 
         var (startUtc, endUtc) = BangladeshTimeHelper.GetUtcRangeForBdDate(bdDate);
 
+        // Only consider reversals that occurred before the end of this BD day so historical reports
+        // remain completely immutable even if a payment is reversed on a later day.
         var payments = (await conn.QueryAsync<DailyCollectionPaymentItem>(
             @"SELECT
                   p.id AS payment_id,
@@ -50,7 +58,7 @@ public class ReportService(DbConnectionFactory db, RedisCacheHelper cache)
                   (r.id IS NOT NULL) AS is_reversed
               FROM payments p
               INNER JOIN students s ON s.id = p.student_id
-              LEFT JOIN payment_reversals r ON r.payment_id = p.id
+              LEFT JOIN payment_reversals r ON r.payment_id = p.id AND r.reversed_at < @EndUtc
               WHERE p.branch_id = @BranchId
                 AND p.received_at >= @StartUtc
                 AND p.received_at < @EndUtc
@@ -96,7 +104,10 @@ public class ReportService(DbConnectionFactory db, RedisCacheHelper cache)
             Reversals = reversals
         };
 
-        await _cache.SetAsync(cacheKey, report, TimeSpan.FromMinutes(2));
+        if (isPastDay)
+        {
+            await _cache.SetAsync(cacheKey, report, TimeSpan.FromMinutes(5));
+        }
         return ServiceResult<DailyCollectionReport>.Ok(report);
     }
 

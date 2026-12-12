@@ -1,10 +1,17 @@
 ﻿using System.Globalization;
+using System.Text.RegularExpressions;
 
 namespace StudentCourseManagementSystem.Helpers;
 
-public static class BangladeshTimeHelper
+public static partial class BangladeshTimeHelper
 {
     public static readonly TimeSpan BdOffset = TimeSpan.FromHours(6);
+
+    [GeneratedRegex(@"^\d{4}-\d{2}-\d{2}($|[Tt ]\d{2}:\d{2}(:\d{2}(\.\d{1,7})?)?([Zz]|[+-]\d{2}(:?\d{2})?)?$)")]
+    private static partial Regex IsoDateTimePattern();
+
+    [GeneratedRegex(@"([Zz]|[+-]\d{2}(:?\d{2})?)$")]
+    private static partial Regex ExplicitOffsetPattern();
 
     public static DateOnly GetTodayDate()
     {
@@ -51,8 +58,14 @@ public static class BangladeshTimeHelper
         }
 
         var text = raw.Trim();
-        bool hasExplicitOffset = text.EndsWith("Z", StringComparison.OrdinalIgnoreCase)
-            || HasTimeZoneOffset(text);
+        if (!IsoDateTimePattern().IsMatch(text))
+        {
+            receivedAtUtc = default;
+            error = "Invalid receivedAt timestamp format. Use ISO-8601 format (e.g. 2026-12-12T10:30:00+06:00).";
+            return false;
+        }
+
+        bool hasExplicitOffset = ExplicitOffsetPattern().IsMatch(text);
 
         if (hasExplicitOffset)
         {
@@ -84,17 +97,5 @@ public static class BangladeshTimeHelper
 
         error = null;
         return true;
-    }
-
-    private static bool HasTimeZoneOffset(string text)
-    {
-        int tIndex = text.IndexOfAny(new[] { 'T', 't', ' ' });
-        if (tIndex < 0)
-        {
-            return false;
-        }
-
-        string timePart = text[(tIndex + 1)..];
-        return timePart.Contains('+') || timePart.Contains('-');
     }
 }

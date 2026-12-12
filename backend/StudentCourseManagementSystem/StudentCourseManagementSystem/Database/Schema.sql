@@ -10,6 +10,8 @@ CREATE TABLE IF NOT EXISTS branches (
     CONSTRAINT chk_branches_code_digits CHECK (code ~ '^[0-9]{3}$')
 );
 
+CREATE UNIQUE INDEX IF NOT EXISTS uq_branches_name_lower ON branches (LOWER(name));
+
 -- RULE #1: no gaps between two consecutive receipt numbers for a branch.
 -- SOLUTION: Separated receipt counter table per branch so receipt numbers are incremented
 -- RULE #2: receipt numbers must be 10 digits long, padded with leading zeros.
@@ -26,6 +28,8 @@ CREATE TABLE IF NOT EXISTS programs (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE UNIQUE INDEX IF NOT EXISTS uq_programs_name_lower ON programs (LOWER(name));
+
 CREATE TABLE IF NOT EXISTS courses (
     id SERIAL PRIMARY KEY,
     program_id INT NOT NULL REFERENCES programs(id) ON DELETE RESTRICT,
@@ -36,6 +40,8 @@ CREATE TABLE IF NOT EXISTS courses (
     CONSTRAINT chk_courses_fee_positive CHECK (fee > 0),
     CONSTRAINT uq_courses_program_name UNIQUE (program_id, name)
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_courses_program_name_lower ON courses (program_id, LOWER(name));
 
 CREATE INDEX IF NOT EXISTS idx_courses_program_id ON courses(program_id);
 

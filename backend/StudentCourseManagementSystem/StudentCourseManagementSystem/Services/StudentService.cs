@@ -26,9 +26,19 @@ public class StudentService
             return ServiceResult<StudentDetails>.Fail(400, "Student name is required.");
         }
 
+        if (name.Length > 200)
+        {
+            return ServiceResult<StudentDetails>.Fail(400, "Student name must be at most 200 characters.");
+        }
+
         if (string.IsNullOrEmpty(mobile))
         {
             return ServiceResult<StudentDetails>.Fail(400, "Student mobile number is required.");
+        }
+
+        if (mobile.Length > 30)
+        {
+            return ServiceResult<StudentDetails>.Fail(400, "Student mobile number must be at most 30 characters.");
         }
 
         if (request.BranchId <= 0)

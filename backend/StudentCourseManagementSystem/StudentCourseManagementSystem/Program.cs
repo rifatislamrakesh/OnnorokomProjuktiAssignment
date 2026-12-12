@@ -22,7 +22,6 @@ var pgConnectionString = DbConnectionHelper.GetPostgresConnectionString(builder.
 builder.Services.AddSingleton(new DbConnectionFactory(pgConnectionString));
 builder.Services.AddSingleton<RedisCacheHelper>();
 builder.Services.AddScoped<BranchService>();
-builder.Services.AddScoped<BranchService>();
 builder.Services.AddScoped<ProgramService>();
 builder.Services.AddScoped<StudentService>();
 builder.Services.AddScoped<PaymentService>();

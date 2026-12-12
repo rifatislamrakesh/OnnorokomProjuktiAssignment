@@ -23,17 +23,48 @@ public class DbConnectionHelper
             : config.GetConnectionString("Redis") ?? "localhost:6379";
 
         raw = raw.Trim();
-        if (raw.StartsWith("redis://", StringComparison.OrdinalIgnoreCase))
+        if (raw.StartsWith("redis://", StringComparison.OrdinalIgnoreCase) ||
+            raw.StartsWith("rediss://", StringComparison.OrdinalIgnoreCase))
         {
             var uri = new Uri(raw);
-            var hostPort = $"{uri.Host}:{(uri.Port > 0 ? uri.Port : 6379)}";
+            var options = new List<string>
+            {
+                $"{uri.Host}:{(uri.Port > 0 ? uri.Port : 6379)}"
+            };
+
+            if (raw.StartsWith("rediss://", StringComparison.OrdinalIgnoreCase))
+            {
+                options.Add("ssl=true");
+            }
+
             if (!string.IsNullOrEmpty(uri.UserInfo))
             {
-                var parts = uri.UserInfo.Split(':');
-                var password = parts.Length > 1 ? parts[1] : parts[0];
-                return $"{hostPort},password={password},abortConnect=false";
+                var parts = uri.UserInfo.Split(':', 2);
+                if (parts.Length == 2)
+                {
+                    if (!string.IsNullOrEmpty(parts[0]))
+                    {
+                        options.Add($"user={Uri.UnescapeDataString(parts[0])}");
+                    }
+                    if (!string.IsNullOrEmpty(parts[1]))
+                    {
+                        options.Add($"password={Uri.UnescapeDataString(parts[1])}");
+                    }
+                }
+                else if (!string.IsNullOrEmpty(parts[0]))
+                {
+                    options.Add($"password={Uri.UnescapeDataString(parts[0])}");
+                }
             }
-            return $"{hostPort},abortConnect=false";
+
+            var dbSegment = uri.AbsolutePath.Trim('/');
+            if (int.TryParse(dbSegment, out int dbIndex) && dbIndex >= 0)
+            {
+                options.Add($"defaultDatabase={dbIndex}");
+            }
+
+            options.Add("abortConnect=false");
+            return string.Join(",", options);
         }
 
         if (!raw.Contains("abortConnect", StringComparison.OrdinalIgnoreCase))
@@ -54,15 +85,46 @@ public class DbConnectionHelper
         }
 
         var uri = new Uri(raw);
-        var userInfo = uri.UserInfo.Split(':', 2);
         var builder = new NpgsqlConnectionStringBuilder
         {
             Host = uri.Host,
             Port = uri.Port > 0 ? uri.Port : 5432,
-            Database = uri.AbsolutePath.TrimStart('/'),
-            Username = Uri.UnescapeDataString(userInfo[0]),
-            Password = userInfo.Length > 1 ? Uri.UnescapeDataString(userInfo[1]) : string.Empty
+            Database = Uri.UnescapeDataString(uri.AbsolutePath.TrimStart('/'))
         };
+
+        if (!string.IsNullOrEmpty(uri.UserInfo))
+        {
+            var userInfo = uri.UserInfo.Split(':', 2);
+            builder.Username = Uri.UnescapeDataString(userInfo[0]);
+            if (userInfo.Length > 1)
+            {
+                builder.Password = Uri.UnescapeDataString(userInfo[1]);
+            }
+        }
+
+        if (!string.IsNullOrEmpty(uri.Query))
+        {
+            var queryParams = uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries);
+            foreach (var pair in queryParams)
+            {
+                var kv = pair.Split('=', 2);
+                var key = Uri.UnescapeDataString(kv[0]).Trim();
+                var value = kv.Length > 1 ? Uri.UnescapeDataString(kv[1]).Trim() : string.Empty;
+                if (string.IsNullOrEmpty(key))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    builder[key] = value;
+                }
+                catch (ArgumentException)
+                {
+                    // Ignore non-Npgsql URI query parameters.
+                }
+            }
+        }
 
         return builder.ConnectionString;
     }
