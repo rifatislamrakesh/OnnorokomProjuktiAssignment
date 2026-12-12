@@ -20,6 +20,7 @@ var pgConnectionString = DbConnectionHelper.GetPostgresConnectionString(builder.
 
 // services
 builder.Services.AddSingleton(new DbConnectionFactory(pgConnectionString));
+builder.Services.AddSingleton<RedisCacheHelper>();
 builder.Services.AddScoped<BranchService>();
 
 //changing the default model validation error response to a custom one

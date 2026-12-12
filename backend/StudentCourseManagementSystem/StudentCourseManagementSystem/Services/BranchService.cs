@@ -6,6 +6,7 @@ using StudentCourseManagementSystem.Helpers;
 
 namespace StudentCourseManagementSystem.Services;
 
+// has potential for redis caching
 public class BranchService
 {
     private readonly DbConnectionFactory _db;

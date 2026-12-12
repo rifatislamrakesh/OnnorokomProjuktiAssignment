@@ -15,6 +15,35 @@ public class DbConnectionHelper
         return NormalizePostgresConnectionString(raw);
     }
 
+    public static string GetRedisConnectionString(IConfiguration config)
+    {
+        var envUrl = Environment.GetEnvironmentVariable("REDIS_URL");
+        var raw = !string.IsNullOrWhiteSpace(envUrl)
+            ? envUrl
+            : config.GetConnectionString("Redis") ?? "localhost:6379";
+
+        raw = raw.Trim();
+        if (raw.StartsWith("redis://", StringComparison.OrdinalIgnoreCase))
+        {
+            var uri = new Uri(raw);
+            var hostPort = $"{uri.Host}:{(uri.Port > 0 ? uri.Port : 6379)}";
+            if (!string.IsNullOrEmpty(uri.UserInfo))
+            {
+                var parts = uri.UserInfo.Split(':');
+                var password = parts.Length > 1 ? parts[1] : parts[0];
+                return $"{hostPort},password={password},abortConnect=false";
+            }
+            return $"{hostPort},abortConnect=false";
+        }
+
+        if (!raw.Contains("abortConnect", StringComparison.OrdinalIgnoreCase))
+        {
+            raw += ",abortConnect=false";
+        }
+
+        return raw;
+    }
+
     public static string NormalizePostgresConnectionString(string raw)
     {
         raw = raw.Trim();
